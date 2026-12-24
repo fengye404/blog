@@ -96,6 +96,7 @@ pagination_dir: page
 include:
 exclude:
 ignore:
+  - "**/experiment-code/**"
 
 # Extensions
 ## Plugins: https://hexo.io/plugins/
