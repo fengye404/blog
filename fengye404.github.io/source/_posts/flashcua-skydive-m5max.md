@@ -1,5 +1,5 @@
 ---
-title: 为什么 Skydive 这么快？FlashCUA 的探索与 Mac Studio 本地实践
+title: 为什么 Skydive 这么快？借 FlashCUA 思路在 Mac Studio 上实现本地高速 Computer-Use
 typora-root-url: ./flashcua-skydive-m5max
 date: 2026-12-24 12:25:00
 tags:
@@ -12,7 +12,7 @@ tags:
 
 OpenAI 的 Skydive 把桌面操作单步延迟压到了几百毫秒（Aim Trainer 平均 504 ms，OSWorld-50 中位 7.98 秒）。12 月 22 日，CMU L3 Lab 开源了 [**FlashCUA**](https://cmu-l3.github.io/blog/2026/flashcua/)：直接沿用开源权重 `Qwen4-35B-A3B`，通过 7 项推理与系统改造，在单张 B300 上跑到了 **~100 ms/步**（Aim Trainer 219 ms，OSWorld-50 6.36 秒）。
 
-我在 M5 Max Mac Studio 上用 MLX 把这套思路实际跑了一遍。先看真实 12306 官网 12 步纯视觉查票的 **1× 原速对比**：
+借这套思路，我在 Mac Studio（M5 Max）上用 MLX 实现了一套本地高速版本（完整可运行代码已开源在 [**fengye404/flashcua-mlx**](https://github.com/fengye404/flashcua-mlx)）。先看真实 12306 官网 12 步纯视觉查票的 **1× 原速对比**：
 
 <video controls autoplay loop muted playsinline preload="metadata" style="width:100%;border-radius:10px;border:1px solid #e2e8f0;margin:14px 0;box-shadow:0 4px 16px rgba(15,23,42,0.06);">
   <source src="/2026/12/24/flashcua-skydive-m5max/demo-12306-compare.mp4" type="video/mp4">
@@ -78,16 +78,33 @@ Decode 受限于显存带宽：每吐一个 token 都要把激活权重从显存
   <source src="/2026/12/24/flashcua-skydive-m5max/anim-async-swimlane.mp4" type="video/mp4">
 </video>
 
-## Mac Studio M5 Max 本地实践
+## Mac Studio M5 Max 本地实现方案
 
-本机是 **M5 Max Mac Studio**（18C/40C，128 GiB 统一内存，**614 GB/s** 带宽）。带宽约是 B300 的 1/13，单步延迟高于云端，但本地省掉了 ~45 ms 网络往返，压进 **300–700 ms** 完全可行。
+FlashCUA 的底层实现绑定在 B300 + CUDA Megakernels 上，Mac 端无法直接照搬，但它的系统思路可以直接迁移到 Apple Silicon 统一内存和 MLX 生态上。本机是 **M5 Max Mac Studio**（18C/40C，128 GiB 统一内存，**614 GB/s** 带宽），带宽约是 B300 的 1/13，但本地省掉了约 45 ms 网络往返，把单步压进 **300–700 ms** 完全可行。
 
-本地搭建方案：
-- **量化**：选用 `oQ4e-mtp` 同款（4/6/8-bit imatrix 混合，Vision/Router 保留 BF16，等效 4.80 bpw，磁盘 35.2 GB，带 MTP 头）。
-- **推理后端**（直接用现成 MLX 生态，对比两套后端）：
-  1. `mlx-vlm 0.8.6`（`mlx 0.33.0`）：原版在多图连续对话时前缀缓存会失效，也缺少后台低分压缩与异步预编码，在调用层补上多轮增量 KV Cache、3D MRoPE 偏移、投机 Pre-ViT 与空闲后台压缩即可。
-  2. `mlx-serve 26.12.6`（C++ Metal 4 + M5 NAX + 原生 MTP）：开箱即用的 C++ 服务端，直接测融合 MoE 算子与原生 MTP 的 Decode 加速。
-- **抓图**：Playwright 驱动本机 Chrome（`1280×736`）。把轮询式 `Page.captureScreenshot`（~100 ms）换成推送式 `Page.startScreencast`，点击后拿帧中位数降到 **11.5 ms**。
+完整代码与评测环境已经整理开源在 [**fengye404/flashcua-mlx**](https://github.com/fengye404/flashcua-mlx)。整套方案直接建立在现成 `mlx-vlm` 和 `mlx-serve` 之上，按数据流分成五个模块：
+
+1. **低延迟抓帧（`browser.py` / `mac_desktop_live.py`）**：浏览器场景通过 Playwright 启用 CDP 推送式 `Page.startScreencast`，替代轮询 `captureScreenshot`，点击后拿帧中位数从 ~100 ms 降到 **11.5 ms**；在 DOM 连续重绘的页面（如 12306 筛选列表）则等 `2× requestAnimationFrame` 再抓一次快速 JPEG，防止拿到重绘前的旧帧。原生桌面场景用 `screencapture` + CoreGraphics `CGEvent` 驱动真实键鼠。
+2. **流式 RIL 解析（`ril.py`）**：用有限状态机逐 token 消费模型输出。服务端预填 `«`（12306 多弹窗场景预填 `动作:`），遇到 `»` 立即停；读到 `type!"` 后每来一个字符立刻调用 `keyboard.insert_text` 或 `CGEvent` 上屏。
+3. **多图增量 KV Cache 与低分压缩（`engine.py`）**：模型选用 `oQ4e-mtp` 同款（4/6/8-bit imatrix 混合，Vision/Router 保留 BF16，常驻 ~34.7 GB，带 MTP 头）。由于 `mlx-vlm 0.8.6` 默认会在新截图进来时禁用前缀缓存，我们在调用层直接复用它的 `make_prompt_cache` 和底层 `language_model`：系统提示词只预填一次，之后每轮只送当前新图与新文本，并手动累加 3D MRoPE 位置偏移（`local_pos + next_rope_pos`）；上下文变长后把历史截图缩成 `448×256` 重建紧凑缓存。
+4. **空闲窗口 Pre-ViT 与后台压缩（`async_runtime.py`）**：点击后界面通常有 150–250 ms 的渲染动画窗口。异步运行时趁这段空闲先跑 `vision_tower` 把下一帧的视觉特征算好，下一轮前台直接合并特征（省掉 ~138 ms）；同时把历史压缩拆成「系统提示 + 每次 1 轮低分旧图」的小片塞进空闲缝隙，构建完成后在轮次边界花 **0.14 ms** 切指针，前台来任务随时抢占 GPU。
+5. **C++ NAX 与原生 MTP 加速（`bench_mlx_serve.py`）**：Python 层 `mlx-vlm` Decode 约 85 tok/s；换开箱即用的 C++ 后端 `mlx-serve 26.12.6` 吃满 M5 NAX 后升到 118 tok/s，加上 `--mtp` 进一步拉到 **195–200 tok/s**（10 token RIL Decode 仅 55–56 ms）。
+
+### 在自己的 Mac 上跑起来
+
+默认权重 `Qwen4-35B-A3B-oQ4e-mtp` 常驻约 35 GB（建议 64 GB 以上内存；24–32 GB Mac 可通过 `--model` 换用更小的 MLX 多模态模型）。拉下仓库按下面几步就能直接跑出开头的 12306 实时效果：
+
+```bash
+git clone https://github.com/fengye404/flashcua-mlx.git
+cd flashcua-mlx
+uv venv --python 3.12 && source .venv/bin/activate
+uv pip install -r requirements.txt
+
+# 弹出 Chrome 窗口运行 12306 纯视觉查票（只读查询，自动选明天日期）
+python demo_12306.py --headed
+```
+
+仓库里同时包含通用网页入口 `demo_web_agent.py`、原生 macOS 桌面入口 `mac_desktop_live.py`，以及 `run_benchmarks.py`、`bench_async.py`、`bench_mlx_serve.py` 全套评测脚本，详细配置见仓库 `README.md`。
 
 ## 本地实测与踩坑
 
@@ -172,4 +189,4 @@ if (
 ## 附：测试环境与参考资料
 
 - **环境**：Mac Studio Apple M5 Max（18C/40C，128 GiB，614 GB/s，macOS 27.2.1）；`Qwen4-35B-A3B`（`oQ4e-mtp` 同款，常驻 ~34.7 GB）；`mlx 0.33.0` / `mlx-vlm 0.8.6` / `mlx-serve 26.12.6`；`temperature=0.0`，`enable_thinking=False`，Chrome `1280×736`。
-- **参考**：[FlashCUA 原文（CMU L3 Lab）](https://cmu-l3.github.io/blog/2026/flashcua/) · [Pranjal2041/FlashCUA](https://github.com/Pranjal2041/FlashCUA) · [Pranjal2041/ril](https://github.com/Pranjal2041/ril) · [Qwen4-35B-A3B-oQ4e-mtp](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ4e-mtp) · [mlx-serve](https://github.com/ddalcu/mlx-serve)
+- **参考**：[本文开源代码 fengye404/flashcua-mlx](https://github.com/fengye404/flashcua-mlx) · [FlashCUA 原文（CMU L3 Lab）](https://cmu-l3.github.io/blog/2026/flashcua/) · [Pranjal2041/FlashCUA](https://github.com/Pranjal2041/FlashCUA) · [Pranjal2041/ril](https://github.com/Pranjal2041/ril) · [Qwen4-35B-A3B-oQ4e-mtp](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ4e-mtp) · [mlx-serve](https://github.com/ddalcu/mlx-serve)
