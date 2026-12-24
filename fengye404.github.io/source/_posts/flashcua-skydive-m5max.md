@@ -1,5 +1,5 @@
 ---
-title: 为什么 Skydive 这么快？FlashCUA 的探索与 Mac Studio 本地复现
+title: 为什么 Skydive 这么快？FlashCUA 的探索与 Mac Studio 本地实践
 typora-root-url: ./flashcua-skydive-m5max
 date: 2026-12-24 12:25:00
 tags:
@@ -12,7 +12,7 @@ tags:
 
 OpenAI 的 Skydive 把桌面操作单步延迟压到了几百毫秒（Aim Trainer 平均 504 ms，OSWorld-50 中位 7.98 秒）。12 月 22 日，CMU L3 Lab 开源了 [**FlashCUA**](https://cmu-l3.github.io/blog/2026/flashcua/)：直接沿用开源权重 `Qwen4-35B-A3B`，通过 7 项推理与系统改造，在单张 B300 上跑到了 **~100 ms/步**（Aim Trainer 219 ms，OSWorld-50 6.36 秒）。
 
-我在本地 M5 Max Mac Studio 上用 MLX 复现了这套方案。先看真实 12306 官网 12 步纯视觉查票的 **1× 原速对比**：
+我在 M5 Max Mac Studio 上用 MLX 把这套思路实际跑了一遍。先看真实 12306 官网 12 步纯视觉查票的 **1× 原速对比**：
 
 <video controls autoplay loop muted playsinline preload="metadata" style="width:100%;border-radius:10px;border:1px solid #e2e8f0;margin:14px 0;box-shadow:0 4px 16px rgba(15,23,42,0.06);">
   <source src="/2026/12/24/flashcua-skydive-m5max/demo-12306-compare.mp4" type="video/mp4">
@@ -78,15 +78,15 @@ Decode 受限于显存带宽：每吐一个 token 都要把激活权重从显存
   <source src="/2026/12/24/flashcua-skydive-m5max/anim-async-swimlane.mp4" type="video/mp4">
 </video>
 
-## M5 Max Mac Studio 本地复现
+## Mac Studio M5 Max 本地实践
 
 本机是 **M5 Max Mac Studio**（18C/40C，128 GiB 统一内存，**614 GB/s** 带宽）。带宽约是 B300 的 1/13，单步延迟高于云端，但本地省掉了 ~45 ms 网络往返，压进 **300–700 ms** 完全可行。
 
-复现架构：
+本地搭建方案：
 - **量化**：选用 `oQ4e-mtp` 同款（4/6/8-bit imatrix 混合，Vision/Router 保留 BF16，等效 4.80 bpw，磁盘 35.2 GB，带 MTP 头）。
-- **两套 MLX 引擎对照**：
-  1. 自研进程内引擎 `engine.py` / `async_runtime.py`（`mlx-vlm 0.8.6` + `mlx 0.33.0`）：直接调底层模型，手写多轮增量 KV Cache、3D MRoPE 偏移、投机 Pre-ViT 与空闲后台压缩。
-  2. `mlx-serve 26.12.6`（C++ Metal 4 + M5 NAX + 原生 MTP）：验证 C++ 融合 MoE 算子与原生 MTP 的 Decode 加速。
+- **推理后端**（直接用现成 MLX 生态，对比两套后端）：
+  1. `mlx-vlm 0.8.6`（`mlx 0.33.0`）：原版在多图连续对话时前缀缓存会失效，也缺少后台低分压缩与异步预编码，在调用层补上多轮增量 KV Cache、3D MRoPE 偏移、投机 Pre-ViT 与空闲后台压缩即可。
+  2. `mlx-serve 26.12.6`（C++ Metal 4 + M5 NAX + 原生 MTP）：开箱即用的 C++ 服务端，直接测融合 MoE 算子与原生 MTP 的 Decode 加速。
 - **抓图**：Playwright 驱动本机 Chrome（`1280×736`）。把轮询式 `Page.captureScreenshot`（~100 ms）换成推送式 `Page.startScreencast`，点击后拿帧中位数降到 **11.5 ms**。
 
 ## 本地实测与踩坑
@@ -142,7 +142,7 @@ if (
 ):
 ```
 
-只要新轮次带图片，`_apc_suffix_is_text_only` 就返回 `False` 并直接禁用前缀缓存，导致每轮重算全部历史截图。手写进程内增量缓存（按轮送新图 + 偏移 3D MRoPE 位置编码）后，8 轮耗时走平；第 4 轮后把旧图压成 `448×256`，上下文从 **3,883 缩到 364 token（10.7×）**：
+只要新轮次带图片，`_apc_suffix_is_text_only` 就返回 `False` 并直接禁用前缀缓存，导致每轮重算全部历史截图。在调用层补上增量多模态缓存（按轮送新图 + 偏移 3D MRoPE 位置编码）后，8 轮耗时走平；第 4 轮后把旧图压成 `448×256`，上下文从 **3,883 缩到 364 token（10.7×）**：
 
 ![多轮连续截图耗时曲线（1280×736，Qwen4-35B-A3B）](./multiturn-kv-scaling.png)
 
