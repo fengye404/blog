@@ -12,7 +12,7 @@ tags:
 
 OpenAI 的 Skydive 把桌面操作单步延迟压到了几百毫秒（Aim Trainer 平均 504 ms，OSWorld-50 中位 7.98 秒）。12 月 22 日，CMU L3 Lab 开源了 [**FlashCUA**](https://cmu-l3.github.io/blog/2026/flashcua/)：直接沿用开源权重 `Qwen4-35B-A3B`，通过 7 项推理与系统改造，在单张 B300 上跑到了 **~100 ms/步**（Aim Trainer 219 ms，OSWorld-50 6.36 秒）。
 
-借这套思路，我在 Mac Studio（M5 Max）上用 MLX 实现了一套本地高速版本（完整可运行代码已开源在 [**fengye404/flashcua-mlx**](https://github.com/fengye404/flashcua-mlx)）。先看真实 12306 官网 12 步纯视觉查票的 **1× 原速对比**：
+借这套思路，我在 Mac Studio（M5 Max）上基于 MLX 和本地 `Qwen4-35B-A3B`（`oQ4e-mtp` 量化）实现了一套高速版本，完整代码已开源在 [**fengye404/flashcua-mlx**](https://github.com/fengye404/flashcua-mlx)。先看真实 12306 官网 12 步纯视觉查票的 **1× 原速对比**：
 
 <video controls autoplay loop muted playsinline preload="metadata" style="width:100%;border-radius:10px;border:1px solid #e2e8f0;margin:14px 0;box-shadow:0 4px 16px rgba(15,23,42,0.06);">
   <source src="/2026/12/24/flashcua-skydive-m5max/demo-12306-compare.mp4" type="video/mp4">
