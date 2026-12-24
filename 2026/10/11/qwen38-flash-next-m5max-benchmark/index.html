@@ -1,0 +1,757 @@
+<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>128G 满血版 M5 Max Mac Studio 运行 Qwen3.8-Flash-Next 最佳实践报告 | fengye's blog</title><meta name="author" content="风业"><meta name="copyright" content="风业"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="前段时间 Qwen 发布了 Qwen3.8-27B、Qwen3.8-flash-next 两个小模型，在 AA 的排行榜单上，甚至超过了了半年前的各家旗舰模型（比如 Opus 4.6、Kimi 2.6、GLM-5.2）  难道本地小模型真王朝了？！不过很遗憾我手上只有一台 4080s 的显卡，12G 显存只能勉强跑一跑 Qwen3.8-27B 的量化版，而且这种稠密模型的推理速度实在是感人。正巧">
+<meta property="og:type" content="article">
+<meta property="og:title" content="128G 满血版 M5 Max Mac Studio 运行 Qwen3.8-Flash-Next 最佳实践报告">
+<meta property="og:url" content="https://fengye404.top/2026/10/11/qwen38-flash-next-m5max-benchmark/index.html">
+<meta property="og:site_name" content="fengye&#39;s blog">
+<meta property="og:description" content="前段时间 Qwen 发布了 Qwen3.8-27B、Qwen3.8-flash-next 两个小模型，在 AA 的排行榜单上，甚至超过了了半年前的各家旗舰模型（比如 Opus 4.6、Kimi 2.6、GLM-5.2）  难道本地小模型真王朝了？！不过很遗憾我手上只有一台 4080s 的显卡，12G 显存只能勉强跑一跑 Qwen3.8-27B 的量化版，而且这种稠密模型的推理速度实在是感人。正巧">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="https://q1.qlogo.cn/g?b=qq&nk=1129126684&s=640">
+<meta property="article:published_time" content="2026-10-11T04:15:52.000Z">
+<meta property="article:modified_time" content="2026-12-24T11:28:31.023Z">
+<meta property="article:author" content="风业">
+<meta property="article:tag" content="LLM">
+<meta property="article:tag" content="MLX">
+<meta property="article:tag" content="本地部署">
+<meta property="article:tag" content="Qwen">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://q1.qlogo.cn/g?b=qq&nk=1129126684&s=640"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "128G 满血版 M5 Max Mac Studio 运行 Qwen3.8-Flash-Next 最佳实践报告",
+  "url": "https://fengye404.top/2026/10/11/qwen38-flash-next-m5max-benchmark/",
+  "image": "https://q1.qlogo.cn/g?b=qq&nk=1129126684&s=640",
+  "datePublished": "2026-10-11T04:15:52.000Z",
+  "dateModified": "2026-12-24T11:28:31.023Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "风业",
+      "url": "https://fengye404.top"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.ico"><link rel="canonical" href="https://fengye404.top/2026/10/11/qwen38-flash-next-m5max-benchmark/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!true && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: {"path":"/search.xml","preload":false,"top_n_per_article":1,"unescape":false,"pagination":{"enable":false,"hitsPerPage":8},"languages":{"hits_empty":"No results found for: ${query}","hits_stats":"${hits} articles found"}},
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":true,"highlightMacStyle":true},
+  copy: {
+    success: 'Copy Successful',
+    error: 'Copy Failed',
+    noSupport: 'Browser Not Supported'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: 'days',
+  dateSuffix: {
+    just: 'Just now',
+    min: 'minutes ago',
+    hour: 'hours ago',
+    day: 'days ago',
+    month: 'months ago'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid/dist/infinitegrid.min.js',
+    buttonText: 'Load More'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: true,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '128G 满血版 M5 Max Mac Studio 运行 Qwen3.8-Flash-Next 最佳实践报告',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/custom.css"><meta name="generator" content="Hexo 7.3.0"></head><body><script>window.paceOptions = {
+  restartOnPushState: false
+}
+
+btf.addGlobalFn('pjaxSend', () => {
+  Pace.restart()
+}, 'pace_restart')
+
+</script><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pace-js/themes/blue/pace-theme-minimal.min.css"/><script src="https://cdn.jsdelivr.net/npm/pace-js/pace.min.js"></script><div class="bg-animation" id="web_bg" style="background-image: url(/img/background.jpg);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="https://q1.qlogo.cn/g?b=qq&amp;nk=1129126684&amp;s=640" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/ loading='lazy'></div><div class="site-data text-center"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">39</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">17</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">0</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> Home</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> Archives</span></a></div><div class="menus_item"><a class="site-page" href="/bookmarks/"><i class="fa-fw fas fa-bookmark"></i><span> Bookmarks</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> About</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="not-top-img" id="page-header"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">fengye's blog</span></a><a class="nav-page-title" href="/"><span class="site-name">128G 满血版 M5 Max Mac Studio 运行 Qwen3.8-Flash-Next 最佳实践报告</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  Back to Home</span></span></a></span><div id="menus"><div id="search-button"><span class="site-page social-icon search"><i class="fas fa-search fa-fw"></i><span> Search</span></span></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> Home</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> Archives</span></a></div><div class="menus_item"><a class="site-page" href="/bookmarks/"><i class="fa-fw fas fa-bookmark"></i><span> Bookmarks</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> About</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav></header><main class="layout" id="content-inner"><div id="post"><div id="post-info"><h1 class="post-title">128G 满血版 M5 Max Mac Studio 运行 Qwen3.8-Flash-Next 最佳实践报告</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">Created</span><time class="post-meta-date-created" datetime="2026-10-11T04:15:52.000Z" title="Created 2026-10-11 12:15:52">2026-10-11</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">Updated</span><time class="post-meta-date-updated" datetime="2026-12-24T11:28:31.023Z" title="Updated 2026-12-24 19:28:31">2026-12-24</time></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-wordcount"><i class="far fa-file-word fa-fw post-meta-icon"></i><span class="post-meta-label">Word Count:</span><span class="word-count">3.3k</span></span><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">Post Views:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div><article class="container post-content" id="article-container"><div id="post-outdate-notice" data="{&quot;limitDay&quot;:720,&quot;messagePrev&quot;:&quot;It has been&quot;,&quot;messageNext&quot;:&quot;days since the last update, the content of the article may be outdated.&quot;,&quot;postUpdate&quot;:&quot;2026-12-24 19:28:31&quot;}" hidden></div><p>前段时间 Qwen 发布了 Qwen3.8-27B、Qwen3.8-flash-next 两个小模型，在 AA 的排行榜单上，甚至超过了了半年前的各家旗舰模型（比如 Opus 4.6、Kimi 2.6、GLM-5.2）</p>
+<p><img src="/2026/10/11/qwen38-flash-next-m5max-benchmark/Artificial%20Analysis%20Intelligence%20Index%20(11%20Oct%20'26)-1708780.png" alt="Artificial Analysis Intelligence Index (11 Oct &#39;26)" loading='lazy'></p>
+<p>难道本地小模型真王朝了？！不过很遗憾我手上只有一台 4080s 的显卡，12G 显存只能勉强跑一跑 Qwen3.8-27B 的量化版，而且这种稠密模型的推理速度实在是感人。正巧 9 月苹果最新的 Mac Studio 要发布了，我必须得下一单尝尝咸淡（对不起买不起更贵的 M5 Ultra 了😭）</p>
+<p><img src="/2026/10/11/qwen38-flash-next-m5max-benchmark/29507d3f4de2f9c0cfb87bbc622dad4f.png" alt="29507d3f4de2f9c0cfb87bbc622dad4f" loading='lazy'></p>
+<p>昨天到货后，马上迫不及待跑了一下 Qwen3.8-Flash-Next。这次我测试的两个目标是：</p>
+<ol>
+<li>**<a target="_blank" rel="noopener" href="https://huggingface.co/sh0wie/Qwen3.8-Flash-Next-REAP-288-MLX-4bit">Qwen3.8-Flash-Next-REAP-288-MLX-4bit</a>**：社区作者 sh0wie 提供的专家剪枝版本，每层保留 512 个专家中的 288 个，并使用 4-bit 量化。全套下载约 73.52 GB，主要优势是占用空间更小，下面简称 <strong>REAP</strong>。</li>
+<li>**<a target="_blank" rel="noopener" href="https://huggingface.co/ddalcu/Qwen3.8-Flash-Next-MLX-Serve-mixed-4-8bit">Qwen3.8-Flash-Next-MLX-Serve-mixed-4-8bit</a>**：社区作者 ddalcu 提供的混合量化版本，保留全部 512 个专家，专家权重主要使用 4-bit，Attention 等部分使用 8-bit。全套下载约 107.33 GB，配合 mlx-serve 运行，下面简称 <strong>mixed</strong>。</li>
+</ol>
+<blockquote>
+<p>目前个人本地模型推理在成本上完全没有任何优势，如果不是为了学习研究，目前阶段不建议购买任何本地推理机器。</p>
+<p>为什么我不买 DGX Spark？因为我认为 Mac Studio 的功耗更低，日常使用更舒服，且保值率更高，而且目前 DGX Spark 虽然有 CUDA 生态的优势，的统一内存带宽只有 <strong>273</strong> <strong>GB&#x2F;s</strong>，在 decode 时是一个短板，只能说未来提升空间很大，可以期待一下 DGX Spark 2代。</p>
+</blockquote>
+<h2 id="1-模型部署"><a href="#1-模型部署" class="headerlink" title="1. 模型部署"></a>1. 模型部署</h2><p>机器配置前面已经贴过了：18 核 CPU、40 核 GPU、128G 统一内存，系统是 macOS 27.0。两个模型对应的推理引擎如下：</p>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>推理引擎</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>REAP</td>
+<td>mlx-vlm 0.7.6 &#x2F; MLX 0.32.3</td>
+</tr>
+<tr>
+<td>mixed</td>
+<td>mlx-serve 26.10.1</td>
+</tr>
+</tbody></table>
+<h3 id="推理框架"><a href="#推理框架" class="headerlink" title="推理框架"></a>推理框架</h3><p>这次优先选 MLX，是因为它针对 Apple Silicon 的 GPU 和统一内存做了专门优化，适合在 Mac 上跑量化大模型：</p>
+<ul>
+<li><strong>Metal 量化算子</strong>：为量化矩阵乘法、矩阵与向量乘法提供专用 GPU 实现，按输入形状选择计算路径，覆盖 Prefill 和逐 token Decode。<a target="_blank" rel="noopener" href="https://github.com/ml-explore/mlx/blob/main/mlx/backend/metal/quantized.cpp">Metal 实现</a></li>
+<li><strong>统一内存</strong>：CPU、GPU 直接访问同一份数组，混合执行时减少数据复制和额外内存占用。<a target="_blank" rel="noopener" href="https://ml-explore.github.io/mlx/build/html/usage/unified_memory.html">统一内存设计</a></li>
+<li><strong>计算图优化</strong>：引擎使用 <code>mx.compile</code> 时，可以合并重复计算、融合算子，减少中间结果的内存读写和执行开销。<a target="_blank" rel="noopener" href="https://ml-explore.github.io/mlx/build/html/usage/compile.html">编译优化</a></li>
+</ul>
+<p>这些优化直接服务于推理性能。再加上两个模型已有配套实现，量化权重、ngram 加载和 MTP 都可以沿用作者的方案；本文使用的 mlx-vlm、mlx-serve 负责具体的模型加载和推理服务。</p>
+<p>Mac 上也有其他选择：</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>特点</th>
+<th>这次的取舍</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>MLX + 配套推理引擎</td>
+<td>Apple Silicon 专用 Metal 算子、统一内存与计算图优化</td>
+<td>优先使用原生优化，并沿用模型作者的配套实现</td>
+</tr>
+<tr>
+<td>llama.cpp</td>
+<td>支持 Metal 加速、GGUF 模型和多种量化精度，也支持 CPU&#x2F;GPU 混合推理</td>
+<td>换用它需要对应的 GGUF 权重，并核对这个模型的架构和 MTP 支持</td>
+</tr>
+<tr>
+<td>PyTorch + MPS</td>
+<td>通过 Metal 在 Apple GPU 上运行 PyTorch，适合沿用和修改 PyTorch 模型代码</td>
+<td>量化算子和模型所需功能仍要逐项确认，不能把 CUDA 部署命令直接搬过来</td>
+</tr>
+</tbody></table>
+<p>llama.cpp 同样针对 Apple Silicon 做了 <a target="_blank" rel="noopener" href="https://github.com/ggml-org/llama.cpp#description">Metal 优化</a>，PyTorch 也有 <a target="_blank" rel="noopener" href="https://developer.apple.com/metal/pytorch/">MPS 后端</a>。具体谁更快取决于模型、量化格式和算子实现，本文没有做跨框架对照测速。</p>
+<h3 id="量化精度"><a href="#量化精度" class="headerlink" title="量化精度"></a>量化精度</h3><p>按完整权重约 180B（含 ngram、MTP）估算，各档精度的体积如下：</p>
+<table>
+<thead>
+<tr>
+<th>权重精度</th>
+<th align="right">理论体积</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>BF16 &#x2F; FP16</td>
+<td align="right">360 GB</td>
+</tr>
+<tr>
+<td>8-bit</td>
+<td align="right">180 GB</td>
+</tr>
+<tr>
+<td>6-bit</td>
+<td align="right">135 GB</td>
+</tr>
+<tr>
+<td>4-bit</td>
+<td align="right">90 GB</td>
+</tr>
+</tbody></table>
+<p>以上为统一位数下的十进制 GB，未计量化元数据和运行开销；实际常驻内存还受 ngram 按需加载影响。<a target="_blank" rel="noopener" href="https://huggingface.co/ddalcu/Qwen3.8-Flash-Next-MLX-Serve-mixed-4-8bit#what-is-different-about-this-model">模型组成</a></p>
+<p>这次选 <strong>4-bit 为主的方案</strong>，给长上下文留出内存。mixed 的路由专家用 4-bit，Attention、共享专家和输出层等用 8-bit，路由器、归一化等保留 BF16；REAP 在 4-bit 量化之外进一步剪枝，换取更低的占用。<a target="_blank" rel="noopener" href="https://huggingface.co/ddalcu/Qwen3.8-Flash-Next-MLX-Serve-mixed-4-8bit#widths">mixed 精度配置</a> · <a target="_blank" rel="noopener" href="https://huggingface.co/sh0wie/Qwen3.8-Flash-Next-REAP-288-MLX-4bit">REAP 剪枝说明</a></p>
+<h3 id="Ngram-表与内存映射"><a href="#Ngram-表与内存映射" class="headerlink" title="Ngram 表与内存映射"></a>Ngram 表与内存映射</h3><p>下载模型时会发现，里面还有一张很大的 <strong>ngram embedding 表</strong>。它根据相邻 token 的组合查出向量，mixed 版本将它单独放在 <code>ngram_table.bin</code> 中，光这一个文件就有约 32 GB。</p>
+<p>如果把整张表都加载进内存，会挤掉不少留给上下文和其他应用的空间。这次两个模型都用了 <strong>mmap（内存映射）</strong>：文件放在 SSD 上，用到哪部分就读取哪部分，读过的文件页由 macOS 缓存。这样就不用让整张表始终常驻内存。</p>
+<table>
+<thead>
+<tr>
+<th>配置</th>
+<th>REAP</th>
+<th>mixed</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>ngram 加载方式</td>
+<td><code>ple_storage</code>，SSD mmap</td>
+<td><code>ngram_table.bin</code>，SSD mmap</td>
+</tr>
+<tr>
+<td>相关设置</td>
+<td><code>cache_rows=0</code></td>
+<td>关闭 <code>ple-gpu</code>，设置 <code>MLX_SERVE_NGRAM_WARM=0</code></td>
+</tr>
+<tr>
+<td>MLX 缓存上限</td>
+<td>4 GiB</td>
+<td>8 GiB</td>
+</tr>
+</tbody></table>
+<p><code>MLX_SERVE_NGRAM_WARM=0</code> 是关闭整表后台预热，避免主动把整张表读进系统缓存。mmap 仍然会占用一部分内存，只是文件页可以由系统按需回收。</p>
+<h3 id="MTP-推测解码"><a href="#MTP-推测解码" class="headerlink" title="MTP 推测解码"></a>MTP 推测解码</h3><p>这次还分别测了开启和关闭 <strong>MTP（Multi-Token Prediction，多 token 预测）</strong>的情况。它在这里用于推测解码：先由预测模块提出后面几个 token，再交给主模型验证。如果一次能接收多个 token，就有机会比逐个生成更快。</p>
+<p>不过，预测和验证也有开销，所以开了不一定更快。REAP 还需要额外加载约 5.24 GB 的预测模型（drafter），mixed 的模型包里已经带了对应权重。后面我们直接看两种模式的速度差别。</p>
+<blockquote>
+<p>整理文章时，mixed 作者已经<a target="_blank" rel="noopener" href="https://huggingface.co/ddalcu/Qwen3.8-Flash-Next-MLX-Serve-mixed-4-8bit#qwen38-flash-next-for-mlx-serve-4-bit-experts-8-bit-rest">推荐新的 iQ 版本</a>，旧包停止更新。下面的数据对应这次实际测过的 mixed-4-8bit，新版还没有在本机复测。</p>
+</blockquote>
+<h2 id="2-内存占用"><a href="#2-内存占用" class="headerlink" title="2. 内存占用"></a>2. 内存占用</h2><p>先看内存。测速时活动监视器里 REAP 的 Python 进程大约占 49 GB，比下载下来的文件小不少。前面说的 ngram 按需加载就是原因之一，所以不能直接用模型文件大小来判断运行时占用。</p>
+<p>下面是整个测速过程中，<strong>MLX 记录到的最高内存分配量</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th align="right">MLX 最高分配量</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>REAP</td>
+<td align="right">55.46 GB</td>
+</tr>
+<tr>
+<td>REAP + MTP</td>
+<td align="right">60.68 GB</td>
+</tr>
+<tr>
+<td>mixed</td>
+<td align="right">80.64 GB</td>
+</tr>
+<tr>
+<td>mixed + MTP</td>
+<td align="right">84.30 GB</td>
+</tr>
+</tbody></table>
+<p>这轮始终只加载一个大模型、处理一个请求，两套方案都能跑完接近 256K 的输入。mixed 普通模式最高约 81 GB，开 MTP 后约 84 GB；REAP 则分别约 55 GB 和 61 GB，能给其他应用多留一些空间。</p>
+<p>这些数值不包含整机所有占用，也不能和活动监视器里的进程内存直接相加。测试期间没有采样到新增的 Swapouts（内存换出）记录；如果还要同时开其他模型或应用，就要另外留出余量。</p>
+<h2 id="3-推理性能"><a href="#3-推理性能" class="headerlink" title="3. 推理性能"></a>3. 推理性能</h2><p>我平时会用到 200K 左右的上下文，所以这次没有只测几百个 token，而是从 512 一直测到了接近 256K，看看输入变长后会掉多少速度。</p>
+<h3 id="测试方法"><a href="#测试方法" class="headerlink" title="测试方法"></a>测试方法</h3><p>输入分为八档：512、4,096、16,384、32,768、65,536、131,072、200,000 和 261,632 token。最后一档给 262,144 token 的窗口留了一部分输出空间，下面简称 <strong>256K 档</strong>。</p>
+<p>中文、英文取固定的 Wikipedia 文本，代码取 CPython 3.12.0 标准库源码，按需要的长度截取。每份输入前、中、后各放一个校验码，让模型先找出来，再分析内容，顺便检查长输入里的信息能不能被读到。</p>
+<p>两个模型各测普通模式和 MTP 模式，32K 及以下重复三次，64K 及以上重复两次，共 240 个独立测试项。每次最多输出 256 token，<code>temperature=0</code>，关闭思考和前缀缓存；输入按每批 1,024 token 处理，也就是 <code>prefill chunk=1024</code>。</p>
+<p>这里先区分一下 <strong>Prefill 和 Decode</strong>：把一大段内容发给模型后，模型要先处理这些输入，这一步叫 Prefill；随后开始往外生成回答，叫 Decode。表里的 tok&#x2F;s 就是每秒处理或生成的 token 数。</p>
+<p>所以看长上下文性能，要同时看<strong>多久开始回答，以及开始后输出多快</strong>。只看 Decode，很容易忽略前面处理长文的等待时间。</p>
+<h3 id="测试结果"><a href="#测试结果" class="headerlink" title="测试结果"></a>测试结果</h3><p><img src="/2026/10/11/qwen38-flash-next-m5max-benchmark/speed-curves.png" alt="中文、英文和代码在不同输入长度下的 Prefill 与 Decode 速度" loading='lazy'></p>
+<p>图中实线是普通模式，虚线是 MTP，误差棒表示各轮的最小值到最大值。下面列出全部八档结果，数值取同一档中文、英文、代码全部轮次的中位数。首 token 时间从发出请求开始计算，也包含分词等开销。</p>
+<table>
+<thead>
+<tr>
+<th>输入档位</th>
+<th>方案</th>
+<th align="right">Prefill（tok&#x2F;s）</th>
+<th align="right">Decode（tok&#x2F;s）</th>
+<th align="right">首 token 时间（秒）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>512</td>
+<td>REAP</td>
+<td align="right">1,141.3</td>
+<td align="right">43.5</td>
+<td align="right">0.5</td>
+</tr>
+<tr>
+<td>512</td>
+<td>REAP + MTP</td>
+<td align="right">1,177.3</td>
+<td align="right">42.9</td>
+<td align="right">0.4</td>
+</tr>
+<tr>
+<td>512</td>
+<td>mixed</td>
+<td align="right">1,580.5</td>
+<td align="right">66.8</td>
+<td align="right">0.3</td>
+</tr>
+<tr>
+<td>512</td>
+<td>mixed + MTP</td>
+<td align="right">1,557.5</td>
+<td align="right">94.3</td>
+<td align="right">0.3</td>
+</tr>
+<tr>
+<td>4K</td>
+<td>REAP</td>
+<td align="right">1,285.6</td>
+<td align="right">39.3</td>
+<td align="right">3.2</td>
+</tr>
+<tr>
+<td>4K</td>
+<td>REAP + MTP</td>
+<td align="right">1,308.5</td>
+<td align="right">46.1</td>
+<td align="right">3.1</td>
+</tr>
+<tr>
+<td>4K</td>
+<td>mixed</td>
+<td align="right">2,183.5</td>
+<td align="right">62.4</td>
+<td align="right">1.9</td>
+</tr>
+<tr>
+<td>4K</td>
+<td>mixed + MTP</td>
+<td align="right">2,175.9</td>
+<td align="right">95.2</td>
+<td align="right">1.9</td>
+</tr>
+<tr>
+<td>16K</td>
+<td>REAP</td>
+<td align="right">1,262.7</td>
+<td align="right">38.1</td>
+<td align="right">13.0</td>
+</tr>
+<tr>
+<td>16K</td>
+<td>REAP + MTP</td>
+<td align="right">1,268.2</td>
+<td align="right">43.1</td>
+<td align="right">12.9</td>
+</tr>
+<tr>
+<td>16K</td>
+<td>mixed</td>
+<td align="right">2,144.0</td>
+<td align="right">61.3</td>
+<td align="right">7.6</td>
+</tr>
+<tr>
+<td>16K</td>
+<td>mixed + MTP</td>
+<td align="right">2,147.3</td>
+<td align="right">91.1</td>
+<td align="right">7.6</td>
+</tr>
+<tr>
+<td>32K</td>
+<td>REAP</td>
+<td align="right">1,241.2</td>
+<td align="right">35.5</td>
+<td align="right">26.4</td>
+</tr>
+<tr>
+<td>32K</td>
+<td>REAP + MTP</td>
+<td align="right">1,221.9</td>
+<td align="right">41.5</td>
+<td align="right">26.9</td>
+</tr>
+<tr>
+<td>32K</td>
+<td>mixed</td>
+<td align="right">2,131.0</td>
+<td align="right">61.3</td>
+<td align="right">15.4</td>
+</tr>
+<tr>
+<td>32K</td>
+<td>mixed + MTP</td>
+<td align="right">2,045.1</td>
+<td align="right">83.8</td>
+<td align="right">16.0</td>
+</tr>
+<tr>
+<td>64K</td>
+<td>REAP</td>
+<td align="right">1,096.9</td>
+<td align="right">31.0</td>
+<td align="right">60.3</td>
+</tr>
+<tr>
+<td>64K</td>
+<td>REAP + MTP</td>
+<td align="right">1,091.2</td>
+<td align="right">30.7</td>
+<td align="right">60.6</td>
+</tr>
+<tr>
+<td>64K</td>
+<td>mixed</td>
+<td align="right">1,827.6</td>
+<td align="right">59.8</td>
+<td align="right">36.6</td>
+</tr>
+<tr>
+<td>64K</td>
+<td>mixed + MTP</td>
+<td align="right">2,060.7</td>
+<td align="right">92.7</td>
+<td align="right">31.8</td>
+</tr>
+<tr>
+<td>128K</td>
+<td>REAP</td>
+<td align="right">1,086.9</td>
+<td align="right">25.1</td>
+<td align="right">120.8</td>
+</tr>
+<tr>
+<td>128K</td>
+<td>REAP + MTP</td>
+<td align="right">1,083.8</td>
+<td align="right">24.4</td>
+<td align="right">121.2</td>
+</tr>
+<tr>
+<td>128K</td>
+<td>mixed</td>
+<td align="right">1,922.8</td>
+<td align="right">58.4</td>
+<td align="right">68.5</td>
+</tr>
+<tr>
+<td>128K</td>
+<td>mixed + MTP</td>
+<td align="right">1,969.2</td>
+<td align="right">79.0</td>
+<td align="right">66.6</td>
+</tr>
+<tr>
+<td>200K</td>
+<td>REAP</td>
+<td align="right">1,047.5</td>
+<td align="right">20.9</td>
+<td align="right">191.2</td>
+</tr>
+<tr>
+<td>200K</td>
+<td>REAP + MTP</td>
+<td align="right">1,044.9</td>
+<td align="right">19.0</td>
+<td align="right">191.6</td>
+</tr>
+<tr>
+<td>200K</td>
+<td>mixed</td>
+<td align="right">1,855.5</td>
+<td align="right">56.3</td>
+<td align="right">108.0</td>
+</tr>
+<tr>
+<td>200K</td>
+<td>mixed + MTP</td>
+<td align="right">1,892.6</td>
+<td align="right">74.8</td>
+<td align="right">105.9</td>
+</tr>
+<tr>
+<td>256K</td>
+<td>REAP</td>
+<td align="right">970.8</td>
+<td align="right">17.8</td>
+<td align="right">269.8</td>
+</tr>
+<tr>
+<td>256K</td>
+<td>REAP + MTP</td>
+<td align="right">995.1</td>
+<td align="right">15.1</td>
+<td align="right">263.2</td>
+</tr>
+<tr>
+<td>256K</td>
+<td>mixed</td>
+<td align="right">1,856.5</td>
+<td align="right">56.0</td>
+<td align="right">141.1</td>
+</tr>
+<tr>
+<td>256K</td>
+<td>mixed + MTP</td>
+<td align="right">1,823.3</td>
+<td align="right">74.5</td>
+<td align="right">143.9</td>
+</tr>
+</tbody></table>
+<p><strong>长上下文下，mixed 的优势比较明显。</strong>普通模式在 200K 和 256K 两档都能保持约 56 tok&#x2F;s，REAP 则降到了约 21 和 18 tok&#x2F;s。mixed 处理输入也更快：200K 输入约等 108 秒开始回答，REAP 约等 191 秒。</p>
+<p>不过，256K 输入即使用 mixed，也要等约 141 秒才开始输出。这次关掉了前缀缓存，每次都得重新处理整段输入；日常多轮对话如果能复用历史缓存，等待时间需要另外测，不能直接套这张表。</p>
+<h3 id="MTP-性能对比"><a href="#MTP-性能对比" class="headerlink" title="MTP 性能对比"></a>MTP 性能对比</h3><p>mixed 在 200K 档从 56.3 提升到 74.8 tok&#x2F;s，约快了 33%，256K 档也差不多。但首 token 时间基本没变，也就是说，它主要加快的是<strong>开始回答之后的输出速度</strong>。</p>
+<p>REAP 的结果正好相反：两个长输入档位都变慢了，还多占了约 5 GB 内存。<strong>按这轮结果，mixed 可以开 MTP 试试，REAP 跑长上下文时就保持普通模式。</strong></p>
+<p>我还对比了相同输入下的首轮完整回答。REAP 开关 MTP 的 24 份回答全部逐字一致，mixed 只有 3 份一致。输出不同不等于质量下降，不过如果需要复现普通模式的回答，就不要在两种模式之间切换。</p>
+<h2 id="附：测试配置"><a href="#附：测试配置" class="headerlink" title="附：测试配置"></a>附：测试配置</h2><h3 id="硬件环境"><a href="#硬件环境" class="headerlink" title="硬件环境"></a>硬件环境</h3><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>配置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>机器</td>
+<td>Mac Studio，Apple M5 Max</td>
+</tr>
+<tr>
+<td>CPU &#x2F; GPU</td>
+<td>18 核 &#x2F; 40 核</td>
+</tr>
+<tr>
+<td>统一内存</td>
+<td>128 GiB</td>
+</tr>
+<tr>
+<td>系统</td>
+<td>macOS 27.0</td>
+</tr>
+</tbody></table>
+<h3 id="引擎配置"><a href="#引擎配置" class="headerlink" title="引擎配置"></a>引擎配置</h3><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>REAP</th>
+<th>mixed</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>模型</td>
+<td>sh0wie&#x2F;Qwen3.8-Flash-Next-REAP-288-MLX-4bit</td>
+<td>ddalcu&#x2F;Qwen3.8-Flash-Next-MLX-Serve-mixed-4-8bit</td>
+</tr>
+<tr>
+<td>固定版本</td>
+<td><a target="_blank" rel="noopener" href="https://huggingface.co/sh0wie/Qwen3.8-Flash-Next-REAP-288-MLX-4bit/tree/668f31bcc56bf9400e64c9463445eee47597c2d9">668f31b</a></td>
+<td><a target="_blank" rel="noopener" href="https://huggingface.co/ddalcu/Qwen3.8-Flash-Next-MLX-Serve-mixed-4-8bit/tree/31919167b2e4549167cd4729b782f3155e75b686">3191916</a></td>
+</tr>
+<tr>
+<td>引擎版本</td>
+<td>mlx-vlm 0.7.6 &#x2F; MLX 0.32.3</td>
+<td>mlx-serve 26.10.1</td>
+</tr>
+<tr>
+<td>Ngram 加载</td>
+<td>SSD mmap，<code>ple_storage</code></td>
+<td>SSD mmap，<code>ngram_table.bin</code></td>
+</tr>
+<tr>
+<td>Ngram 设置</td>
+<td><code>cache_rows=0</code></td>
+<td>关闭 <code>ple-gpu</code>，<code>MLX_SERVE_NGRAM_WARM=0</code></td>
+</tr>
+<tr>
+<td>MLX 缓存上限</td>
+<td>4 GiB</td>
+<td>8 GiB</td>
+</tr>
+<tr>
+<td>MTP</td>
+<td>关闭、开启各测一轮完整档位</td>
+<td>关闭、开启各测一轮完整档位</td>
+</tr>
+</tbody></table>
+<h3 id="测试参数"><a href="#测试参数" class="headerlink" title="测试参数"></a>测试参数</h3><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>设置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>同时加载模型 &#x2F; 并发请求</td>
+<td>1 &#x2F; 1</td>
+</tr>
+<tr>
+<td>目标输入长度（token）</td>
+<td>512、4,096、16,384、32,768、65,536、131,072、200,000、261,632</td>
+</tr>
+<tr>
+<td>上下文窗口</td>
+<td>262,144 token</td>
+</tr>
+<tr>
+<td>最大输出长度</td>
+<td>256 token</td>
+</tr>
+<tr>
+<td>Temperature &#x2F; Seed</td>
+<td>0 &#x2F; 42</td>
+</tr>
+<tr>
+<td>思考模式 &#x2F; 前缀缓存</td>
+<td>关闭 &#x2F; 关闭</td>
+</tr>
+<tr>
+<td>Prefill 分块</td>
+<td>1,024 token</td>
+</tr>
+<tr>
+<td>重复次数</td>
+<td>32K 及以下每项 3 次，64K 及以上每项 2 次</td>
+</tr>
+<tr>
+<td>独立测速项</td>
+<td>240 项</td>
+</tr>
+<tr>
+<td>服务重启</td>
+<td>每个上下文批次重启</td>
+</tr>
+<tr>
+<td>系统文件缓存</td>
+<td>不强制清空</td>
+</tr>
+<tr>
+<td>中文语料</td>
+<td>Wikimedia Wikipedia <code>20231101.zh</code>，前 100 条训练文本</td>
+</tr>
+<tr>
+<td>英文语料</td>
+<td>Wikimedia Wikipedia <code>20231101.en</code>，前 100 条训练文本</td>
+</tr>
+<tr>
+<td>代码语料</td>
+<td>CPython v3.12.0，<code>Lib/*.py</code> 按路径排序，排除 test 目录</td>
+</tr>
+</tbody></table>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>Author: </span><span class="post-copyright-info"><a href="https://fengye404.top">风业</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>Link: </span><span class="post-copyright-info"><a href="https://fengye404.top/2026/10/11/qwen38-flash-next-m5max-benchmark/">https://fengye404.top/2026/10/11/qwen38-flash-next-m5max-benchmark/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>Copyright Notice: </span><span class="post-copyright-info">All articles on this blog are licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> unless otherwise stated.</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/LLM/">LLM</a><a class="post-meta__tags" href="/tags/MLX/">MLX</a><a class="post-meta__tags" href="/tags/%E6%9C%AC%E5%9C%B0%E9%83%A8%E7%BD%B2/">本地部署</a><a class="post-meta__tags" href="/tags/Qwen/">Qwen</a></div><div class="post-share"><div class="social-share" data-image="https://q1.qlogo.cn/g?b=qq&amp;nk=1129126684&amp;s=640" data-sites="x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/2026/10/14/cs336-pretraining/" title="手把手带工程同学从零实现一个完整的LLM（CS336）——预训练篇"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info"><div class="info-1"><div class="info-item-1">Previous</div><div class="info-item-2">手把手带工程同学从零实现一个完整的LLM（CS336）——预训练篇</div></div><div class="info-2"><div class="info-item-1">手把手带工程同学从零实现一个完整的LLM（CS336）——预训练篇前言上一篇我们实现了 Tokenizer 和 Transformer，从一段文本到每个位置的词表分数，整个前向计算已经串起来了。不过模型里的参数还是随机初始化的，直接拿来生成文本，出来的也基本是乱码。 这一篇继续把训练部分补上：准备输入和标签，计算 loss，用优化器更新参数，最后加载训练好的模型生成文本。对应的是 CS336 Assignment 1 剩下的内容。 这里做的是预训练：让模型在大量文本上学习预测下一个 token。训练数据本身就能提供答案，比如输入“今天的天气”，让模型预测后面的字，不需要逐条人工标注。训练完成后，我们得到的是一个能续写文本的基础模型；指令微调、偏好优化这些后训练内容，后面再写。 下面继续使用上一篇的 TransformerLM，在 Mac Studio 上完成 TinyStories 和 OpenWebText 的训练，再比较学习率、batch size 和模型结构对结果的影响。 1. 训练目标输入和标签先看一个最简单的例子。假设一段文本编码之后是： 123原始序列：[12, 35...</div></div></div></a><a class="pagination-related" href="/2026/09/20/%E6%89%8B%E6%8A%8A%E6%89%8B%E5%B8%A6%E5%B7%A5%E7%A8%8B%E5%90%8C%E5%AD%A6%E4%BB%8E%E9%9B%B6%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E5%AE%8C%E6%95%B4%E7%9A%84LLM%EF%BC%88CS336%EF%BC%89%E2%80%94%E2%80%94Transformer%E7%AF%87/" title="手把手带工程同学从零实现一个完整的LLM（CS336）——Transformer篇"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-right"><div class="info-1"><div class="info-item-1">Next</div><div class="info-item-2">手把手带工程同学从零实现一个完整的LLM（CS336）——Transformer篇</div></div><div class="info-2"><div class="info-item-1">手把手带工程同学从零实现一个完整的LLM（CS336）——Transformer篇 本文除图片以外，90% 内容为古法手搓，仅用 AI 润色  前言最近我在学习 CS336「Language Modeling from Scratch」，是斯坦福大学的大语言模型构建课程。这门课程在各种社交媒体（X）中都很火爆，但是在内网似乎没有多少人分享过，所以我想写一系列文章来分享一下我的学习过程。 虽然课程名字中叫「from Scratch」，但是它的含义是从零手搓，而不是从零教学，因此对于没有过神经网络/机器学习基础的同学来说，学习起来还是比较困难的，需要有较为完善的体系知识。  先叠个甲，我之前的背景是纯工程开发，大概在 25 年初开始转向 Agent 开发，此前也没有过系统的机器学习、神经网络学习经验，因此我学习 CS336 的过程也是逐渐查漏补缺，即用即学，如果专业的算法同学发现文章有不当之处，欢迎指正  学习这门课程，最主要的就是完成它的 Assignment 作业，这一篇是这个系列中的第一篇文章，会跟随 CS336 Assignment1 的思路，完整介绍如何从零手搓一个 Tra...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>Related Articles</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/2026/12/24/flashcua-skydive-m5max/" title="如何实现 Skydive 般丝滑的 Computer Use？"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-24</div><div class="info-item-2">如何实现 Skydive 般丝滑的 Computer Use？</div></div><div class="info-2"><div class="info-item-1">OpenAI 的 Skydive 把桌面操作单步延迟压到了几百毫秒（Aim Trainer 平均 504 ms，OSWorld-50 中位 7.98 秒）。12 月 22 日，CMU L3 Lab 开源了 FlashCUA：直接沿用开源权重 Qwen4-35B-A3B，通过 7 项推理与系统改造，在单张 B300 上跑到了 ~100 ms&#x2F;步（Aim Trainer 219 ms，OSWorld-50 6.36 秒）。 借这套思路，我在 Mac Studio（M5 Max）上基于 MLX 和 Qwen4-35B-A3B（oQ4e-mtp 量化）搭了一套本地 Computer Use 方案，完整代码已开源在 fengye404&#x2F;flashcua-mlx。先看真实 12306 官网 12 步纯视觉查票的 1× 原速对比：       左屏传统方案跑完 13 步用了 69.28 秒（单步从 2.09 s 一路涨到 8.81 s）；右屏 FlashCUA 12 步零失误只用 12.99 秒（快 5.3×）。右屏筛完报出 G32 04:24 时，左屏刚选完目的地，车次还...</div></div></div></a><a class="pagination-related" href="/2026/09/20/%E6%89%8B%E6%8A%8A%E6%89%8B%E5%B8%A6%E5%B7%A5%E7%A8%8B%E5%90%8C%E5%AD%A6%E4%BB%8E%E9%9B%B6%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E5%AE%8C%E6%95%B4%E7%9A%84LLM%EF%BC%88CS336%EF%BC%89%E2%80%94%E2%80%94Transformer%E7%AF%87/" title="手把手带工程同学从零实现一个完整的LLM（CS336）——Transformer篇"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-09-20</div><div class="info-item-2">手把手带工程同学从零实现一个完整的LLM（CS336）——Transformer篇</div></div><div class="info-2"><div class="info-item-1">手把手带工程同学从零实现一个完整的LLM（CS336）——Transformer篇 本文除图片以外，90% 内容为古法手搓，仅用 AI 润色  前言最近我在学习 CS336「Language Modeling from Scratch」，是斯坦福大学的大语言模型构建课程。这门课程在各种社交媒体（X）中都很火爆，但是在内网似乎没有多少人分享过，所以我想写一系列文章来分享一下我的学习过程。 虽然课程名字中叫「from Scratch」，但是它的含义是从零手搓，而不是从零教学，因此对于没有过神经网络/机器学习基础的同学来说，学习起来还是比较困难的，需要有较为完善的体系知识。  先叠个甲，我之前的背景是纯工程开发，大概在 25 年初开始转向 Agent 开发，此前也没有过系统的机器学习、神经网络学习经验，因此我学习 CS336 的过程也是逐渐查漏补缺，即用即学，如果专业的算法同学发现文章有不当之处，欢迎指正  学习这门课程，最主要的就是完成它的 Assignment 作业，这一篇是这个系列中的第一篇文章，会跟随 CS336 Assignment1 的思路，完整介绍如何从零手搓一个 Tra...</div></div></div></a><a class="pagination-related" href="/2026/10/14/cs336-pretraining/" title="手把手带工程同学从零实现一个完整的LLM（CS336）——预训练篇"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-10-14</div><div class="info-item-2">手把手带工程同学从零实现一个完整的LLM（CS336）——预训练篇</div></div><div class="info-2"><div class="info-item-1">手把手带工程同学从零实现一个完整的LLM（CS336）——预训练篇前言上一篇我们实现了 Tokenizer 和 Transformer，从一段文本到每个位置的词表分数，整个前向计算已经串起来了。不过模型里的参数还是随机初始化的，直接拿来生成文本，出来的也基本是乱码。 这一篇继续把训练部分补上：准备输入和标签，计算 loss，用优化器更新参数，最后加载训练好的模型生成文本。对应的是 CS336 Assignment 1 剩下的内容。 这里做的是预训练：让模型在大量文本上学习预测下一个 token。训练数据本身就能提供答案，比如输入“今天的天气”，让模型预测后面的字，不需要逐条人工标注。训练完成后，我们得到的是一个能续写文本的基础模型；指令微调、偏好优化这些后训练内容，后面再写。 下面继续使用上一篇的 TransformerLM，在 Mac Studio 上完成 TinyStories 和 OpenWebText 的训练，再比较学习率、batch size 和模型结构对结果的影响。 1. 训练目标输入和标签先看一个最简单的例子。假设一段文本编码之后是： 123原始序列：[12, 35...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="https://q1.qlogo.cn/g?b=qq&amp;nk=1129126684&amp;s=640" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/ loading='lazy'></div><div class="author-info-name">风业</div><div class="author-info-description">fengye's blog</div><div class="site-data"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">39</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">17</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">0</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/fengye404"><i class="fab fa-github"></i><span>Follow Me</span></a></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>Contents</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#1-%E6%A8%A1%E5%9E%8B%E9%83%A8%E7%BD%B2"><span class="toc-number">1.</span> <span class="toc-text">1. 模型部署</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%8E%A8%E7%90%86%E6%A1%86%E6%9E%B6"><span class="toc-number">1.1.</span> <span class="toc-text">推理框架</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%87%8F%E5%8C%96%E7%B2%BE%E5%BA%A6"><span class="toc-number">1.2.</span> <span class="toc-text">量化精度</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Ngram-%E8%A1%A8%E4%B8%8E%E5%86%85%E5%AD%98%E6%98%A0%E5%B0%84"><span class="toc-number">1.3.</span> <span class="toc-text">Ngram 表与内存映射</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#MTP-%E6%8E%A8%E6%B5%8B%E8%A7%A3%E7%A0%81"><span class="toc-number">1.4.</span> <span class="toc-text">MTP 推测解码</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#2-%E5%86%85%E5%AD%98%E5%8D%A0%E7%94%A8"><span class="toc-number">2.</span> <span class="toc-text">2. 内存占用</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#3-%E6%8E%A8%E7%90%86%E6%80%A7%E8%83%BD"><span class="toc-number">3.</span> <span class="toc-text">3. 推理性能</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B5%8B%E8%AF%95%E6%96%B9%E6%B3%95"><span class="toc-number">3.1.</span> <span class="toc-text">测试方法</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B5%8B%E8%AF%95%E7%BB%93%E6%9E%9C"><span class="toc-number">3.2.</span> <span class="toc-text">测试结果</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#MTP-%E6%80%A7%E8%83%BD%E5%AF%B9%E6%AF%94"><span class="toc-number">3.3.</span> <span class="toc-text">MTP 性能对比</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%99%84%EF%BC%9A%E6%B5%8B%E8%AF%95%E9%85%8D%E7%BD%AE"><span class="toc-number">4.</span> <span class="toc-text">附：测试配置</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%A1%AC%E4%BB%B6%E7%8E%AF%E5%A2%83"><span class="toc-number">4.1.</span> <span class="toc-text">硬件环境</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%BC%95%E6%93%8E%E9%85%8D%E7%BD%AE"><span class="toc-number">4.2.</span> <span class="toc-text">引擎配置</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B5%8B%E8%AF%95%E5%8F%82%E6%95%B0"><span class="toc-number">4.3.</span> <span class="toc-text">测试参数</span></a></li></ol></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>Recent Posts</span></div><div class="aside-list"><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/2026/12/24/flashcua-skydive-m5max/" title="如何实现 Skydive 般丝滑的 Computer Use？">如何实现 Skydive 般丝滑的 Computer Use？</a><time datetime="2026-12-24T04:25:00.000Z" title="Created 2026-12-24 12:25:00">2026-12-24</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/2026/10/14/cs336-pretraining/" title="手把手带工程同学从零实现一个完整的LLM（CS336）——预训练篇">手把手带工程同学从零实现一个完整的LLM（CS336）——预训练篇</a><time datetime="2026-10-14T04:00:00.000Z" title="Created 2026-10-14 12:00:00">2026-10-14</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/2026/10/11/qwen38-flash-next-m5max-benchmark/" title="128G 满血版 M5 Max Mac Studio 运行 Qwen3.8-Flash-Next 最佳实践报告">128G 满血版 M5 Max Mac Studio 运行 Qwen3.8-Flash-Next 最佳实践报告</a><time datetime="2026-10-11T04:15:52.000Z" title="Created 2026-10-11 12:15:52">2026-10-11</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/2026/09/20/%E6%89%8B%E6%8A%8A%E6%89%8B%E5%B8%A6%E5%B7%A5%E7%A8%8B%E5%90%8C%E5%AD%A6%E4%BB%8E%E9%9B%B6%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E5%AE%8C%E6%95%B4%E7%9A%84LLM%EF%BC%88CS336%EF%BC%89%E2%80%94%E2%80%94Transformer%E7%AF%87/" title="手把手带工程同学从零实现一个完整的LLM（CS336）——Transformer篇">手把手带工程同学从零实现一个完整的LLM（CS336）——Transformer篇</a><time datetime="2026-09-19T17:45:00.000Z" title="Created 2026-09-20 01:45:00">2026-09-20</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/2026/03/22/%E4%BB%8EPrompt-Engineering%E5%88%B0Harness-Engineering%EF%BC%9ATermPilot%E7%9A%84%E6%94%B9%E9%80%A0%E5%AE%9E%E8%B7%B5/" title="从 Prompt Engineering 到 Harness Engineering：TermPilot 的改造实践">从 Prompt Engineering 到 Harness Engineering：TermPilot 的改造实践</a><time datetime="2026-03-21T20:20:16.000Z" title="Created 2026-03-22 04:20:16">2026-03-22</time></div></div></div></div></div></div></main><footer id="footer" style="background: transparent;"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2024 - 2026 By 风业</span><span class="framework-info"><span>Framework </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 7.3.0</a><span class="footer-separator">|</span><span>Theme </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.5.4</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="Reading Mode"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="Toggle Between Light and Dark Mode"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="Toggle Between Single-column and Double-column"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="Settings"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="Table of Contents"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="Back to Top"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js"></script><script src="/js/main.js"></script><div class="js-pjax"></div><script src="https://cdn.jsdelivr.net/npm/pjax/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
+  const pjaxSelectors = ["head > title","#config-diff","#body-wrap","#rightside-config-hide","#rightside-config-show",".js-pjax"]
+
+  window.pjax = new Pjax({
+    elements: 'a:not([target="_blank"])',
+    selectors: pjaxSelectors,
+    cacheBust: false,
+    analytics: false,
+    scrollRestoration: false
+  })
+
+  const triggerPjaxFn = (val) => {
+    if (!val) return
+    Object.values(val).forEach(fn => {
+      try {
+        fn()
+      } catch (err) {
+        console.debug('Pjax callback failed:', err)
+      }
+    })
+  }
+
+  document.addEventListener('pjax:send', () => {
+    // removeEventListener
+    btf.removeGlobalFnEvent('pjaxSendOnce')
+    btf.removeGlobalFnEvent('themeChange')
+
+    // reset readmode
+    const $bodyClassList = document.body.classList
+    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
+
+    triggerPjaxFn(window.globalFn.pjaxSend)
+  })
+
+  document.addEventListener('pjax:complete', () => {
+    btf.removeGlobalFnEvent('pjaxCompleteOnce')
+    document.querySelectorAll('script[data-pjax]').forEach(item => {
+      const newScript = document.createElement('script')
+      const content = item.text || item.textContent || item.innerHTML || ""
+      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
+      newScript.appendChild(document.createTextNode(content))
+      item.parentNode.replaceChild(newScript, item)
+    })
+
+    triggerPjaxFn(window.globalFn.pjaxComplete)
+  })
+
+  document.addEventListener('pjax:error', e => {
+    if (e.request.status === 404) {
+      false
+        ? pjax.loadUrl('/404.html')
+        : window.location.href = e.request.responseURL
+    }
+  })
+})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script><div id="local-search"><div class="search-dialog"><nav class="search-nav"><span class="search-dialog-title">Search</span><i class="fas fa-spinner fa-pulse" id="loading-status" hidden="hidden"></i><button class="search-close-button"><i class="fas fa-times"></i></button></nav><div class="text-center" id="loading-database"><i class="fas fa-spinner fa-pulse"></i><span>  Loading Database</span></div><div class="local-search-input"><input placeholder="Search for Posts" type="text"/></div><hr/><div id="local-search-results"></div><div class="ais-Pagination" id="local-search-pagination" style="display:none;"><ul class="ais-Pagination-list"></ul></div><div id="local-search-stats"></div></div><div id="search-mask"></div><script src="/js/search/local-search.js"></script></div></div></body></html>
