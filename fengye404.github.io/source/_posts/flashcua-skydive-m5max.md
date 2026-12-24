@@ -1,5 +1,5 @@
 ---
-title: 为什么 Skydive 这么快？借 FlashCUA 思路在 Mac Studio 上实现本地高速 Computer-Use
+title: 如何实现 Skydive 般丝滑的 Computer Use？
 typora-root-url: ./flashcua-skydive-m5max
 date: 2026-12-24 12:25:00
 tags:
