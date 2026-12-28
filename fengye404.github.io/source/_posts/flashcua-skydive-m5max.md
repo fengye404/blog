@@ -2,7 +2,7 @@
 title: 如何实现 Skydive 般丝滑的 Computer Use？
 typora-root-url: ./flashcua-skydive-m5max
 date: 2026-12-24 12:25:00
-updated: 2026-12-28 11:20:00
+updated: 2026-12-28 11:48:00
 tags:
   - AI
   - CUA
@@ -22,9 +22,11 @@ tags:
   <source src="/2026/12/24/flashcua-skydive-m5max/demo-12306-compare.mp4" type="video/mp4">
 </video>
 
-左屏传统方案跑完 13 步耗时 **69.28 秒**（单步从 2.09 s 涨到 8.81 s）；右屏优化后 12 步耗时 **12.99 秒**（快 5.3×）。右屏查出 `G32 04:24` 时，左屏刚选完目的地。
+- **左屏（`Qwen4-35B-A3B` 传统方案，34.7 GB 内存）**：13 步耗时 **69.28 秒**（单步从 2.09 s 涨到 8.81 s）。
+- **中屏（`Qwen4-35B-A3B` + FlashCUA，34.7 GB 内存）**：12 步耗时 **12.99 秒**（快 5.3×），查出 `G32 04:24` 时左屏刚选完目的地。
+- **右屏（`Qwen3.5-4B` 后训练 + FlashCUA，3.03 GB 内存）**：单步推理中位 **369 ms**，独立跑完 16 步耗时 **20.72 秒**；能顺畅完成输站查票与大部分筛选，但在密集复选框与二次点「历时」升序上能看到小模型的规划局限。
 
-## 传统方案为什么慢
+## 传统方案为什么慢？
 
 传统 Computer-Use Agent 单步操作通常要 1.5–5 秒，耗时主要集中在四个环节：
 
@@ -49,7 +51,7 @@ FlashCUA 原文在单张 B300 + MacBook（1080p）上把单步耗时压到了约
 
 可以看到模型推理占 55 ms，截屏、传输和本地执行占 45 ms，所以推理和外围链路需要一起改。
 
-## FlashCUA 核心优化
+## FlashCUA 做了什么优化？
 
 ### 推理加速
 
@@ -82,7 +84,7 @@ Decode 速度主要受显存带宽限制：每生成一个 token 都要把激活
   <source src="/2026/12/24/flashcua-skydive-m5max/anim-async-swimlane.mp4" type="video/mp4">
 </video>
 
-## 35B 模型本地实现
+## MLX + Qwen4-35B-A3B FlashCUA 复刻尝试
 
 FlashCUA 原版底层绑定在 B300 和 CUDA Megakernels 上，Mac 端无法直接运行，但上面的协议和调度设计可以迁移到 Apple Silicon 统一内存与 MLX 生态上。本机配置是 **M5 Max Mac Studio**（18 核 CPU、40 核 GPU、128 GiB 统一内存，带宽 **614 GB/s**）。虽然带宽约为 B300 的 1/13，但纯本地执行省去了约 45 ms 的网络传输开销，可以把单步耗时控制在 **300–700 ms**。
 
