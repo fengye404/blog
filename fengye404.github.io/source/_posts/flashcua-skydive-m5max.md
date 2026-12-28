@@ -192,20 +192,11 @@ if (
 
 ### 尝试后训练
 
-既然现成小模型基本没法直接用，接下来就尝试基于共用原生分辨率 ViT 的 `Qwen3.5` 系列（`0.8B / 2B / 4B`），自己做一轮针对 RIL 协议和多步交互的后训练。
+既然现成小模型基本没法直接用，接下来就尝试基于共用原生分辨率 ViT 的 `Qwen3.5` 系列（`0.8B / 2B / 4B`）自己做一轮后训练。
 
-第一版只用了几千条网页 `{click!, type!, noop!, done!}` 样本做微调。离线网页表单能跑通，但在全屏终端里运行 `flashcua run "帮我打开 steam，下载梅尔沃放置 2"` 时，模型看到黑色终端直接输出 `«noop!»` 停住：训练集初始画面全是已打开的目标网页，缺少从桌面启动应用、滚轮、拖拽和快捷键样本。
+我们基于 `OpenCUA`、`WaveUI`、`ShowUI` 等开源跨系统桌面与控件数据，清洗构造了 **1.69 万条** RIL 动作样本（[**FlashCUA-GUI-RIL-Dataset**](https://huggingface.co/datasets/fengye404/FlashCUA-GUI-RIL-Dataset)）。正好我有 Google Ultra 订阅，里面附送了 Colab 额度（建议订阅了这个的读者也去尝试一下，给的额度非常慷慨），就直接用 Colab A100 配合本机 M5 Max，对 `0.8B / 2B / 4B` 跑了 `SFT + GRPO` 两阶段后训练，并导出了 `BF16`、`MLX-4bit` 和 `GGUF` 权重。
 
-后续把 `OpenCUA` 跨系统（macOS / Windows / Ubuntu）真实桌面轨迹、`WaveUI` / `ShowUI` 密集小控件，以及启动应用（`open!`）、清空重填（`fill!`）、滚轮、拖拽、右键、关闭弹窗和点击纠错样本整合到一起，整理并开源了 [**FlashCUA-GUI-RIL-Dataset**](https://huggingface.co/datasets/fengye404/FlashCUA-GUI-RIL-Dataset)（**16,879 条** SFT 样本 + **8,706 道** RL 题目）。数据统一转换到 `0..999` 相对坐标并画框抽检，多轮历史帧缩放到 `448×256` 对齐推理侧的压缩尺寸，同时剔除了歧义框与测试集重合页面：
-
-![FlashCUA-GUI-RIL-Dataset 跨系统真实轨迹 0..999 坐标与动作叠框抽检（Ubuntu / Windows / macOS）](./dataset-opencua-audit.jpg)
-
-正好我有 Google Ultra 订阅，里面附送了 Colab 额度（建议订阅了这个的读者也去尝试一下，给的额度非常慷慨），于是直接用 Colab A100 配合本机 M5 Max，对 `0.8B / 2B / 4B` 跑了两阶段后训练，并导出了 `BF16`、`MLX-4bit` 和 `GGUF` 权重：
-
-1. **SFT**：同时训练视觉投影层和语言层 LoRA，让模型掌握完整的 RIL 动作格式以及跨系统多步状态转移。
-2. **GRPO**：只用交叉熵 Loss 训练数字坐标时，目标中心在 `500` 的情况下，预测 `498`（仍在按钮内）和 `198`（偏离半屏）在百位 token 上受到的惩罚几乎一样，而且单纯模仿轨迹也容易提前输出 `done!`。GRPO 阶段对同一画面采样多组候选动作，按预测坐标与控件中心的实际像素距离计算连续奖励，并对未完成时提前输出 `done!` 施加惩罚，输出长度稳定在 9–10 个 token：
-
-![三档小模型两阶段训练收敛曲线（0.8B / 2B / 4B）](./multimodel-training-curves.png)
+本文主要分享整体思路和测试结论，具体的数据清洗规则、两阶段训练过程、奖励函数设计与收敛曲线都写在了 Hugging Face 仓库文档里，感兴趣的读者可以直接查看：[**FlashCUA 模型与数据集合集**](https://huggingface.co/collections/fengye404/flashcua-6b3016d916faac3c939ddb0e)（代表模型见 [**FlashCUA-Qwen3.5-4B-MLX-4bit**](https://huggingface.co/fengye404/FlashCUA-Qwen3.5-4B-MLX-4bit)，数据集见 [**FlashCUA-GUI-RIL-Dataset**](https://huggingface.co/datasets/fengye404/FlashCUA-GUI-RIL-Dataset)）。
 
 ### 模型效果与部署
 
