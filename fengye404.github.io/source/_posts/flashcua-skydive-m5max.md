@@ -2,7 +2,7 @@
 title: 如何实现 Skydive 般丝滑的 Computer Use？
 typora-root-url: ./flashcua-skydive-m5max
 date: 2026-12-24 12:25:00
-updated: 2026-12-28 11:48:00
+updated: 2026-12-28 12:30:00
 tags:
   - AI
   - CUA
@@ -16,7 +16,17 @@ tags:
 
 参考这套思路，我先在 Mac Studio（M5 Max）上基于 MLX 和 `Qwen4-35B-A3B`（`oQ4e-mtp` 量化）复现了一版纯本地高速 Computer Use 方案；后面为了接进平时用的 `AGY`、`Codex`、`Pi` 等 Agent，又尝试对 `0.8B / 2B / 4B` 多模态小模型做了后训练（常驻内存 **1–3 GB**）做成独立外挂服务。代码、数据集和模型权重放在 [**fengye404/flashcua-mlx**](https://github.com/fengye404/flashcua-mlx) 与 [**Hugging Face 合集**](https://huggingface.co/collections/fengye404/flashcua-6b3016d916faac3c939ddb0e)。
 
-先看 12306 官网纯视觉查票的 **1× 原速对比**：
+先看两段真实网站的 **1× 原速三联对比**。第一段是 Skydive 和 FlashCUA 原文同款的 **Human Benchmark Aim Trainer 官网 30 靶连续点击**：
+
+<video controls autoplay loop muted playsinline preload="metadata" style="width:100%;border-radius:10px;border:1px solid #e2e8f0;margin:14px 0;box-shadow:0 4px 16px rgba(15,23,42,0.06);">
+  <source src="/2026/12/24/flashcua-skydive-m5max/demo-aim-compare.mp4" type="video/mp4">
+</video>
+
+- **左屏（`Qwen4-35B-A3B` 传统方案，34.7 GB 内存）**：官网计分 **3,254 ms/靶**（总耗时 100.94 秒）。
+- **中屏（`Qwen4-35B-A3B` + FlashCUA，34.7 GB 内存）**：官网计分 **556 ms/靶**（总耗时 17.44 秒，快 5.9×）。
+- **右屏（`Qwen3.5-4B` 后训练 + FlashCUA，3.03 GB 内存）**：官网计分 **375 ms/靶**（总耗时 11.72 秒，快 8.7×）；纯单步视觉点击场景下，小模型省去了大模型的 Prefill 开销，单步响应比 35B 更快。
+
+第二段是 **12306 官网多步筛选与排序查票**：
 
 <video controls autoplay loop muted playsinline preload="metadata" style="width:100%;border-radius:10px;border:1px solid #e2e8f0;margin:14px 0;box-shadow:0 4px 16px rgba(15,23,42,0.06);">
   <source src="/2026/12/24/flashcua-skydive-m5max/demo-12306-compare.mp4" type="video/mp4">
@@ -96,24 +106,6 @@ FlashCUA 原版底层绑定在 B300 和 CUDA Megakernels 上，Mac 端无法直�
 4. **空闲窗口 Pre-ViT 与后台压缩**（`async_runtime.py`）：利用点击后 150–250 ms 的界面刷新等待时间，提前执行 `vision_tower` 编码下一帧（省去约 138 ms），并将历史缓存压缩拆成小分片放在空闲窗口内执行，完成后用 **0.14 ms** 切换缓存指针。
 5. **C++ 推理后端与原生 MTP**（`bench_mlx_serve.py`）：Python 层 `mlx-vlm` 的 Decode 速度约 85 tok/s；换用支持 M5 NAX 的 C++ 后端 `mlx-serve 26.12.6` 后提升到 118 tok/s，开启 `--mtp` 后达到 **195–200 tok/s**（10 token RIL Decode 耗时 55–56 ms）。
 
-### 端到端效果
-
-![Mac Studio M5 Max 本地实测总览：传统方案 vs FlashCUA 优化](./cua-before-after.png)
-
-除了开头的 12306 查票，这里再放两段 1× 原速对比：
-
-**Aim Trainer 10 目标点靶**（均 10/10 命中；左侧 **41.22 s**，右侧 `mlx-serve` MTP **5.43 s**，快 7.6×）：
-
-<video controls autoplay loop muted playsinline preload="metadata" style="width:100%;border-radius:10px;border:1px solid #e2e8f0;margin:12px 0;box-shadow:0 4px 16px rgba(15,23,42,0.05);">
-  <source src="/2026/12/24/flashcua-skydive-m5max/demo-aim-compare.mp4" type="video/mp4">
-</video>
-
-**长文本输入**（左侧 JSON 等待 **2.52 s** 后一次性贴出；右侧 RIL + MTP **0.24 s 首字上屏**，**1.17 s** 输入完毕）：
-
-<video controls autoplay loop muted playsinline preload="metadata" style="width:100%;border-radius:10px;border:1px solid #e2e8f0;margin:12px 0;box-shadow:0 4px 16px rgba(15,23,42,0.05);">
-  <source src="/2026/12/24/flashcua-skydive-m5max/demo-typing-compare.mp4" type="video/mp4">
-</video>
-
 ### 单轮耗时拆解
 
 Aim Trainer 15 目标中位数据如下（均 15/15 命中，误差 1–5 px，常驻内存 34.7 GB）：
@@ -131,7 +123,7 @@ Aim Trainer 15 目标中位数据如下（均 15/15 命中，误差 1–5 px，�
 | `mlx-serve`（**开 MTP**） | 960×544（510） | 11 | TTFT 342.4 ms | **55.2 ms（200 t/s）** | **417.2 ms** |
 | `mlx-serve`（**开 MTP**） | 640×384（240） | 11 | TTFT 206.1 ms | **56.2 ms（196 t/s）** | **282.0 ms** |
 
-- **RIL 协议明显缩短了 Decode 时间**：相同分辨率下，67 token 的 JSON 换成 10 token 的 RIL 后，Decode 从 960.9 ms 降到 129.4 ms，整轮快了 2.2×，也避免了 JSON 括号截断问题。
+- **RIL 协议与流式执行明显缩短等待**：相同分辨率下，67 token 的 JSON 换成 10 token 的 RIL 后，Decode 从 960.9 ms 降到 129.4 ms（整轮快 2.2×）；长文本输入场景下，流式边解码边打字可以把首字上屏时间从 JSON 整包等待的 **2.52 s** 压到 **0.24 s**（1.17 s 全部输完）。
 - **`mlx-serve` + MTP 提升生成速度**：Python 侧 MTP 缺少融合验证算子，短输出收益较小；换用 C++ 后端 `mlx-serve` 后关 MTP 为 118 tok/s，开启原生 MTP 后 Decode 进一步降到 **55–56 ms**（195–200 tok/s）。
 - **进程内调用省去了序列化开销**：同在 `1280×736` 下，`mlx-serve` 多了 HTTP 传输和 JPEG/base64 编解码，单轮总耗时（733 ms）比进程内直接调用 `mlx-vlm`（690 ms）稍慢一点。
 
@@ -202,15 +194,7 @@ if (
 
 ### 模型效果与部署
 
-先看同样 **3.03 GB 内存（4-bit 量化）** 下，`Qwen3.5-4B` 后训练前后的桌面操作 **1× 原速对比**：
-
-<video controls autoplay loop muted playsinline preload="metadata" style="width:100%;border-radius:10px;border:1px solid #e2e8f0;margin:14px 0;box-shadow:0 4px 16px rgba(15,23,42,0.06);">
-  <source src="/2026/12/24/flashcua-skydive-m5max/demo-4b-desktop-compare.mp4" type="video/mp4">
-</video>
-
-左侧未后训练的 `Qwen3.5-4B` 点偏弹窗后连续输出 `«noop!»` 停住；右侧后训练后的 `FlashCUA-4B`（中位 **355 ms/步**）依次完成启动 Steam、关闭特卖弹窗、清空搜索框输入「梅尔沃放置 2」、滚轮下翻和点击安装，7 步共耗时 **8.04 秒**。
-
-在同一套 `1280×736` 纯视觉测试集上对比三档小模型与前面的 `35B` 模型：
+在同一套 `1280×736` 纯视觉测试集上对比后训练后的三档小模型与未后训练原版：
 
 ![FlashCUA 小模型实测对比：0.8B / 2B / 4B vs 35B](./multimodel-size-ladder.png)
 
@@ -252,10 +236,10 @@ flashcua serve --model fengye404/FlashCUA-Qwen3.5-4B-MLX-4bit
 将仓库内的 `skills/flashcua` 放入 Agent 的 skills 目录后，主 Agent 即可直接调用：
 
 ```bash
-flashcua open "Steam"
-flashcua fill "顶部商店搜索输入框" "梅尔沃放置 2" --enter
-flashcua click "安装或开始游戏按钮"
-flashcua run "在当前设置窗口向下滚动找到硬件加速开关并开启" --think auto
+flashcua open "https://kyfw.12306.cn/otn/leftTicket/init"
+flashcua fill "出发地输入框" "上海"
+flashcua click "右侧橙色查询按钮"
+flashcua run "勾选高速(G)和二等座，点击表头历时按升序排列" --think auto
 ```
 
 如果需要复现文章开头 `Qwen4-35B-A3B` 的 12306 查票对比（需 64 GB 以上内存），可以运行仓库内的 `python demo_12306.py --headed` 和 `run_benchmarks.py`。
